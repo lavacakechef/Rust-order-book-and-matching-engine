@@ -1,14 +1,8 @@
 # Architecture
 
-A correctness-first matching-engine library with a small local demo API/UI. Diagrams follow the C4 idea of separating system context, containers, components, and runtime flow so the matching boundary is easy to review in isolation.
+A correctness-first matching-engine library with a small local demo API/UI. The diagrams below use the C4 levels (context, containers, components, runtime) so the matching boundary is easy to review in isolation.
 
-Reference points:
-
-- [C4 model](https://c4model.com/) for diagram scope and hierarchy.
-- [Polymarket order model](https://docs.polymarket.us/api-reference/orders/overview) for YES/NO complementary pricing.
-- [Coinbase matching engine](https://docs.cdp.coinbase.com/exchange/concepts/matching-engine) for price-time priority and maker-price fills.
-- [FIX order state changes](https://www.fixtrading.org/online-specification/order-state-changes/) for separating execution type from order status.
-- [LMAX Disruptor](https://lmax-exchange.github.io/disruptor/) for the single-writer design principle.
+References: [C4 model](https://c4model.com/), [Polymarket](https://docs.polymarket.us/api-reference/orders/overview) (YES/NO pricing), [Coinbase](https://docs.cdp.coinbase.com/exchange/concepts/matching-engine) (price-time priority, maker fills), [FIX](https://www.fixtrading.org/online-specification/order-state-changes/) (exec-type vs order-status), [LMAX Disruptor](https://lmax-exchange.github.io/disruptor/) (single-writer).
 
 ## C1: System Context
 
@@ -115,18 +109,20 @@ sequenceDiagram
 
 ## Invariants
 
-The engine is structured so the following invariants hold after every event. They are asserted by either unit or property tests:
+These hold after every event and are each pinned by a test:
 
-1. **Resting book is never crossed.** After any event, `best_canonical_bid < best_canonical_ask`. Asserted by `resting_book_is_never_crossed` (property test).
-2. **Deterministic replay.** Two engines fed the same event sequence produce byte-identical `EngineResult`s and snapshots. Asserted by `replay_is_deterministic`.
-3. **Command-log replay reproduces live state.** Replaying `command_log()` yields the same snapshot as the live engine. Asserted by `command_log_replay_matches_live`.
-4. **Independent reference equivalence.** For random event streams the optimised engine and a naive O(n) reference produce the same snapshots after every event. Asserted by `optimized_engine_matches_independent_reference`.
-5. **Event idempotency.** Re-submitting the same `event_id` with the same payload returns the cached `EngineResult` and does not mutate state. Asserted by `duplicate_event_same_payload_replays_cached_result` and the proptest `duplicate_event_is_stable`.
-6. **No-float discipline.** All prices, sizes, and slippage arithmetic are integer `u128` with checked arithmetic on the slippage path; the only float-adjacent code is rendering in the JS UI.
-7. **Maker-price execution.** A trade's `yes_price` is always the resting maker's canonical price. Asserted by `maker_price_execution_uses_resting_order_price`.
-8. **Single-writer.** All mutation flows through `Engine::process` (or `Engine::expire`). The library exposes no other mutators; the `MarketRouter` adds no internal concurrency.
-9. **Owner-only cancel.** A cancel from a non-owner is rejected with `WrongUser` without mutating the resting order. Asserted by `cancel_requires_owner`.
-10. **Terminal orders are immutable.** A cancel against a `Filled`, `Canceled`, `Expired`, or `Rejected` order is rejected with `TerminalOrder`. Asserted by `cancel_terminal_order_rejects_without_mutation`.
+| Invariant | Test |
+| --- | --- |
+| Resting book is never crossed (`best_bid < best_ask`) | `resting_book_is_never_crossed` |
+| Deterministic replay (same input → identical output) | `replay_is_deterministic` |
+| Command-log replay reproduces live state | `command_log_replay_matches_live` |
+| Matches an independent O(n) reference book | `optimized_engine_matches_independent_reference` |
+| Event idempotency (same `event_id` → cached, no mutation) | `duplicate_event_is_stable` |
+| Maker-price execution (trade prints at resting price) | `maker_price_execution_uses_resting_order_price` |
+| Owner-only cancel | `cancel_requires_owner` |
+| Terminal orders reject cancel without mutation | `cancel_terminal_order_rejects_without_mutation` |
+
+Single-writer and no-float discipline are structural: all mutation flows through `Engine::process`/`expire`, and prices/sizes are integer `u128` with checked slippage math.
 
 ## Requirement coverage
 
@@ -146,8 +142,4 @@ The engine is structured so the following invariants hold after every event. The
 | Market slippage bonus | Done | `max_slippage_bps` widens effective market limit only when nonzero |
 | Criterion benchmark bonus | Done | `benches/core.rs` |
 | Multi-market routing bonus | Done | `MarketRouter` routes events to per-market single-writer engines |
-| README follow-ups and trade-offs | Done | README *Trade-offs*, *Things I'd flag in code review*, *Operational notes*, and *Production follow-ups* sections |
-
-## Main trade-off
-
-`BTreeMap<Price, VecDeque<OrderId>>` is not the production choice forever. It was chosen here because the evaluator can audit price ordering and FIFO behaviour directly. If profiling demanded lower latency, the next step would be stable order handles plus intrusive queues or tick-indexed price levels, preserving the same tests and canonical matching contract.
+| README follow-ups and trade-offs | Done | README *Design and trade-offs*, *Code-review flags*, *With more time*, and *Scaling notes* |
