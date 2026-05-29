@@ -164,4 +164,4 @@ Single-writer and no-float discipline are structural: all mutation flows through
 | Market slippage bonus | Done | `max_slippage_bps` widens effective market limit only when nonzero |
 | Criterion benchmark bonus | Done | `benches/core.rs` |
 | Multi-market routing bonus | Done | `MarketRouter` routes events to per-market single-writer engines |
-| README follow-ups and trade-offs | Done | README *Design and trade-offs*, *Code-review flags*, *With more time*, and *Scaling notes* |
+| README follow-ups and trade-offs | Done | README *Design and trade-offs*, *Code-review flags*, *With more time*, *Scaling* |
