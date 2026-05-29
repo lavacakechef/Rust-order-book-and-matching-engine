@@ -8,100 +8,122 @@ References: [C4 model](https://c4model.com/), [Polymarket](https://docs.polymark
 
 ```mermaid
 flowchart LR
-    User["Reviewer / Demo User"]
-    Json["Ordered JSON Event Stream"]
-    System["Binary Outcome Orderbook<br/>Rust matching engine + local demo UI"]
-    Result["Execution Results<br/>rested, trade, cancel, expire, reject"]
-    Snapshot["Book Snapshots<br/>YES/NO logical books + canonical YES book"]
+    User["Reviewer / demo user"]
+    Json["Ordered JSON<br/>create / cancel events"]
+    System["Binary Outcome Orderbook<br/>matching engine + demo UI"]
+    Result["Execution results<br/>rested · trade · cancel · expire · reject"]
+    Snapshot["Book snapshots<br/>YES/NO views + canonical book"]
+    Risk["Auth · risk · funds<br/>settlement · WAL"]
 
-    User -->|"submits events or batches"| System
-    Json -->|"create / cancel payloads"| System
-    System -->|"deterministic EngineResult"| Result
-    System -->|"read-only inspection"| Snapshot
+    User -->|"submits events"| System
+    Json -->|"create / cancel"| System
+    System -->|"EngineResult"| Result
+    System -->|"read-only"| Snapshot
+    System -. "handoff, out of scope" .-> Risk
 
-    Risk["Auth, risk, funds, settlement, WAL<br/>explicitly out of scope"]
-    System -. "handoff boundary" .-> Risk
+    classDef sys fill:#2457c5,stroke:#1b3f8f,color:#ffffff;
+    classDef io fill:#eaf0fb,stroke:#2457c5,color:#15202b;
+    classDef ext fill:#f1f3f5,stroke:#868e96,color:#15202b;
+    classDef oos fill:#fbeaea,stroke:#c0392b,color:#7b241c,stroke-dasharray:4 3;
+    class System sys;
+    class Result,Snapshot io;
+    class User,Json ext;
+    class Risk oos;
 ```
 
 ## C2: Runtime Containers
 
 ```mermaid
 flowchart TB
-    Browser["Browser<br/>local test UI"]
+    Browser["Browser · local test UI"]
 
     subgraph Process["demo-ui process"]
-        Api["Axum HTTP API<br/>/events, /batch, /expire, /snapshot, /trades"]
-        Gate["Serialized Access<br/>Mutex-guarded MarketRouter"]
-        Router["MarketRouter<br/>global sequence, event cache,<br/>order_id to market_id index"]
-        Engine1["Engine market 1<br/>single-writer book"]
-        EngineN["Engine market N<br/>bonus routing path"]
+        direction TB
+        Api["Axum HTTP API<br/>/events · /batch · /expire · /snapshot · /trades"]
+        Gate["Mutex-guarded MarketRouter<br/>serializes every request"]
+        Router["MarketRouter<br/>global sequence · idempotency cache<br/>order_id → market index"]
+        Engine1["Engine · market 1<br/>single-writer book"]
+        EngineN["Engine · market N<br/>routing path"]
     end
 
     subgraph Library["binary_outcome_orderbook library"]
-        Types["Typed Event Model<br/>serde JSON, u128 fixed point"]
-        Commands["EngineCommand Log<br/>order events + explicit expiry"]
-        Reports["Execution Reports<br/>ExecType + OrderStatus + Trade"]
+        direction TB
+        Types["Typed event model<br/>serde JSON · u128 fixed point"]
+        Commands["Command log<br/>orders + explicit expiry"]
+        Reports["Execution reports<br/>exec-type + status + trade"]
     end
+
+    Disk["No database / WAL<br/>in-memory only"]
 
     Browser -->|"HTTP JSON"| Api
     Api --> Gate --> Router
-    Router --> Engine1
-    Router --> EngineN
-    Api -->|"deserialize / serialize"| Types
-    Engine1 --> Commands
-    Engine1 --> Reports
-    EngineN --> Commands
-    EngineN --> Reports
-
-    Disk["No database / WAL<br/>in-memory only"]
+    Router --> Engine1 & EngineN
+    Api -. "serialize" .-> Types
+    Engine1 --> Commands & Reports
+    EngineN --> Commands & Reports
     Commands -. "production follow-up" .-> Disk
+
+    classDef core fill:#2457c5,stroke:#1b3f8f,color:#ffffff;
+    classDef sup fill:#eaf0fb,stroke:#2457c5,color:#15202b;
+    classDef ext fill:#f1f3f5,stroke:#868e96,color:#15202b;
+    classDef oos fill:#fbeaea,stroke:#c0392b,color:#7b241c,stroke-dasharray:4 3;
+    class Router,Engine1,EngineN core;
+    class Api,Gate,Types,Commands,Reports sup;
+    class Browser ext;
+    class Disk oos;
 ```
 
 ## C3: Matching Engine Components
 
 ```mermaid
-flowchart LR
-    Event["OrderEvent<br/>Create / Cancel"]
-    Validate["Validation<br/>market, ids, price bounds,<br/>size, TIF, duplicates"]
-    Canon["Canonicalizer<br/>YES BID p = bid p<br/>NO BID q = ask 1-q"]
-    Guard["Pre-Match Guards<br/>self-trade, post-only,<br/>FOK depth check"]
-    Match["Matching Loop<br/>best price first,<br/>FIFO inside level"]
-    Book["Order Book State<br/>BTreeMap price levels<br/>VecDeque FIFO queues<br/>HashMap orders"]
-    Outcome["EngineResult<br/>reports, trades, final status"]
-    Replay["Replay State<br/>event cache, expiry cache,<br/>command log"]
+flowchart TB
+    Event["OrderEvent<br/>create / cancel"]
+    Validate["Validation<br/>ids · price bounds · size · TIF · duplicates"]
+    Canon["Canonicalize<br/>YES/NO → one YES-priced book"]
+    Guard["Pre-match guards<br/>self-trade · post-only · FOK depth"]
+    Match["Matching loop<br/>best price first · FIFO in level<br/>maker-price execution"]
+    Book[("Book state<br/>BTreeMap levels · VecDeque queues · HashMap orders")]
+    Outcome["EngineResult<br/>reports · trades · final status"]
+    Replay["Replay state<br/>idempotency caches · command log"]
 
     Event --> Validate --> Canon --> Guard --> Match
     Match <--> Book
+    Validate -->|"reject"| Outcome
+    Guard -->|"reject"| Outcome
     Match --> Outcome
-    Validate --> Outcome
-    Guard --> Outcome
     Outcome --> Replay
+
+    classDef stage fill:#2457c5,stroke:#1b3f8f,color:#ffffff;
+    classDef state fill:#eaf0fb,stroke:#2457c5,color:#15202b;
+    classDef io fill:#f1f3f5,stroke:#868e96,color:#15202b;
+    class Validate,Canon,Guard,Match stage;
+    class Book,Replay state;
+    class Event,Outcome io;
 ```
 
 ## Runtime Flow
 
 ```mermaid
 sequenceDiagram
-    participant C as Client/UI
+    autonumber
+    participant C as Client / UI
     participant A as Axum API
     participant R as MarketRouter
     participant E as Engine
     participant B as Book State
 
-    C->>A: POST /events OrderCreate
+    C->>A: POST /events (OrderCreate)
     A->>R: process(OrderEvent)
-    R->>R: check duplicate event_id
-    R->>E: process_with_sequence(event, global_sequence)
-    E->>E: validate fields and price bounds
-    E->>E: canonicalize YES/NO to YES-price book
-    E->>E: self-trade, post-only, FOK checks
-    loop while taker has leaves and book crosses
-        E->>B: read best crossing price level
-        B-->>E: maker order by price-time priority
-        E->>B: update maker/taker leaves
-        E->>E: emit maker-price trade and reports
+    R->>R: dedupe by event_id
+    R->>E: process_with_sequence(event, global_seq)
+    Note over E: validate → canonicalize →<br/>self-trade / post-only / FOK guards
+    loop taker has leaves and book crosses
+        E->>B: best crossing level (price-time priority)
+        B-->>E: maker order
+        E->>B: update maker & taker leaves
+        E->>E: emit maker-price trade + reports
     end
-    E->>B: rest GTC/GTD residual or expire IOC/MARKET residual
+    Note over E: rest GTC/GTD residual,<br/>or expire IOC/MARKET residual
     E-->>R: EngineResult
     R-->>A: EngineResult
     A-->>C: JSON result
