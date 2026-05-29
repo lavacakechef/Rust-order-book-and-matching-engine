@@ -31,7 +31,7 @@ flowchart TB
 
     subgraph Process["demo-ui process"]
         Api["Axum HTTP API<br/>/events, /batch, /expire, /snapshot, /trades"]
-        Gate["Serialized Access<br/>Arc<Mutex<MarketRouter>>"]
+        Gate["Serialized Access<br/>Mutex-guarded MarketRouter"]
         Router["MarketRouter<br/>global sequence, event cache,<br/>order_id to market_id index"]
         Engine1["Engine market 1<br/>single-writer book"]
         EngineN["Engine market N<br/>bonus routing path"]

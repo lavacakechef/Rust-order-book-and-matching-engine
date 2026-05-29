@@ -39,6 +39,7 @@ Matching is then a single check: best canonical bid crosses best canonical ask. 
 - **`BTreeMap<Price, VecDeque<OrderId>>`** for ordered levels with FIFO inside. Chosen for auditability; price space is bounded (~999 ticks), so production would profile a flat tick array or intrusive queues. The matching contract and tests would not change.
 - **Maker-price execution** protects the resting order's quoted price, following standard exchange convention.
 - **No floats** because rounding error in a money engine loses funds.
+- **Docs over a polished binary.** Effort went into an architecture doc, invariants, and tests rather than a production binary, since the brief asked for a correct library and deployability awareness, not a running service.
 - Persistence, auth, risk, and settlement are out of scope per the brief.
 
 ## Code-review flags
